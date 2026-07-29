@@ -30,6 +30,25 @@ func TestCheck_MergedBranch(t *testing.T) {
 	assert.Equal(t, "feature/old", findings[0].Branch)
 }
 
+func TestCheck_MergedBranchWithUncommittedChanges(t *testing.T) {
+	tmpDir := t.TempDir()
+	fake := runner.NewFakeRunner(map[string]runner.Response{
+		"git merge-base --is-ancestor feature/wip main": {Output: []byte("")},
+		"git -C " + tmpDir + " status":                  {Output: []byte(" M file.go\n")},
+	})
+	wtSvc := worktree.NewService(fake)
+	d := New(wtSvc)
+
+	entries := []worktree.Entry{
+		{Path: tmpDir, Branch: "feature/wip"},
+	}
+
+	findings := d.Check(entries, nil, "main")
+	require.Len(t, findings, 1)
+	assert.True(t, findings[0].Dirty)
+	assert.Contains(t, findings[0].Message, "uncommitted changes")
+}
+
 func TestCheck_BrokenWorktree(t *testing.T) {
 	fake := runner.NewFakeRunner(map[string]runner.Response{
 		"git merge-base --is-ancestor feature/gone main": {Err: fmt.Errorf("exit status 1")},

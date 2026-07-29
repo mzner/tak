@@ -31,6 +31,7 @@ type Finding struct {
 	Severity Severity
 	Message  string
 	Pinned   bool
+	Dirty    bool
 }
 
 // Doctor performs health checks on worktrees.
@@ -77,13 +78,19 @@ func (d *Doctor) Check(entries []worktree.Entry, pins []string, mainBranch strin
 		// Check if branch is merged
 		merged, err := d.wt.IsMerged(entry.Branch, mainBranch)
 		if err == nil && merged {
+			dirty, _ := d.wt.IsDirty(entry.Path)
+			message := "branch merged into " + mainBranch
+			if dirty {
+				message += " (uncommitted changes)"
+			}
 			findings = append(findings, Finding{
 				Branch:   entry.Branch,
 				Path:     entry.Path,
 				Check:    CheckMerged,
 				Severity: SeverityWarning,
-				Message:  "branch merged into " + mainBranch,
+				Message:  message,
 				Pinned:   isPinned,
+				Dirty:    dirty,
 			})
 		}
 	}

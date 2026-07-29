@@ -27,7 +27,8 @@ var gcCmd = &cobra.Command{
 
 By default, removes only broken worktrees (path missing).
 With --merged, also removes worktrees whose branch is merged.
-Always skips pinned worktrees.`,
+Always skips pinned worktrees and merged worktrees with uncommitted
+changes (use ` + "`tak rm -F`" + ` to remove those).`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		r := runner.NewExecRunner()
 		wtSvc := worktree.NewService(r)
@@ -57,6 +58,7 @@ Always skips pinned worktrees.`,
 
 		var toRemove []doctor.Finding
 		var skipped []doctor.Finding
+		var skippedDirty []doctor.Finding
 
 		for _, f := range findings {
 			if f.Pinned {
@@ -67,9 +69,14 @@ Always skips pinned worktrees.`,
 			case doctor.CheckBroken:
 				toRemove = append(toRemove, f)
 			case doctor.CheckMerged:
-				if gcMerged {
-					toRemove = append(toRemove, f)
+				if !gcMerged {
+					continue
 				}
+				if f.Dirty {
+					skippedDirty = append(skippedDirty, f)
+					continue
+				}
+				toRemove = append(toRemove, f)
 			}
 		}
 
@@ -99,7 +106,14 @@ Always skips pinned worktrees.`,
 		}
 
 		if len(toRemove) == 0 && len(staleState) == 0 {
-			fmt.Println("Nothing to clean up.")
+			if len(skippedDirty) > 0 {
+				fmt.Println("Skipped (merged but has uncommitted changes, use `tak rm -F` to remove):")
+				for _, f := range skippedDirty {
+					fmt.Printf("  %s\n", f.Branch)
+				}
+			} else {
+				fmt.Println("Nothing to clean up.")
+			}
 			return nil
 		}
 
@@ -114,6 +128,12 @@ Always skips pinned worktrees.`,
 				fmt.Println("Would untrack (no matching worktree):")
 				for _, branch := range staleState {
 					fmt.Printf("  %s\n", branch)
+				}
+			}
+			if len(skippedDirty) > 0 {
+				fmt.Println("\nSkipped (uncommitted changes, use `tak rm -F` to remove):")
+				for _, f := range skippedDirty {
+					fmt.Printf("  %s\n", f.Branch)
 				}
 			}
 			if len(skipped) > 0 {
@@ -167,6 +187,9 @@ Always skips pinned worktrees.`,
 		// Prune git's worktree registry for paths that no longer exist
 		wtSvc.Prune()
 
+		if len(skippedDirty) > 0 {
+			fmt.Printf("\nSkipped %d worktree(s) with uncommitted changes (use `tak rm -F` to remove).\n", len(skippedDirty))
+		}
 		if len(skipped) > 0 {
 			fmt.Printf("\nSkipped %d pinned worktree(s).\n", len(skipped))
 		}

@@ -454,6 +454,34 @@ func TestGc_KeepsPinnedStateEntryWithNoLiveWorktree(t *testing.T) {
 	}
 }
 
+func TestGc_SkipsMergedWorktreeWithUncommittedChanges(t *testing.T) {
+	repoDir, wtBase := newRepo(t)
+
+	if _, _, err := runCmd(t, "add", "feature/wip"); err != nil {
+		t.Fatalf("add failed: %v", err)
+	}
+
+	// No commits on the branch, but uncommitted changes in the worktree.
+	path := wtPath(repoDir, wtBase, "feature/wip")
+	if err := os.WriteFile(filepath.Join(path, "scratch.txt"), []byte("wip"), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	stdout, _, err := runCmd(t, "gc", "--merged")
+	if err != nil {
+		t.Fatalf("gc failed: %v", err)
+	}
+	if strings.Contains(stdout, "Removed feature/wip") {
+		t.Errorf("gc should not remove a worktree with uncommitted changes, stdout: %q", stdout)
+	}
+	if _, statErr := os.Stat(path); statErr != nil {
+		t.Errorf("worktree dir should still exist: %v", statErr)
+	}
+	if !strings.Contains(git(t, repoDir, "branch"), "feature/wip") {
+		t.Error("branch feature/wip should not have been deleted")
+	}
+}
+
 func TestExec_ForwardsChildExitCode(t *testing.T) {
 	newRepo(t)
 
